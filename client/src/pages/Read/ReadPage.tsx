@@ -14,6 +14,7 @@ const ReadPage = () => {
 
   const { book, chapters, nodes, rootNode, loading, refresh } = useReader(bookId);
   const [showMenu, setShowMenu] = useState(false);
+  const [chapterIndex, setChapterIndex] = useState(0);
   const [regenerating, setRegenerating] = useState(false);
   const apiKeyConfigured = aiService.isConfigured();
 
@@ -144,6 +145,45 @@ const ReadPage = () => {
           </button>
         </div>
       </div>
+    );
+  }
+
+  if (book.source === 'epub' && book.status !== 'done' && chapters.length > 0) {
+    const chapter = chapters[chapterIndex] ?? chapters[0];
+    return (
+      <main className="px-5 pt-6 pb-10">
+        <button type="button" onClick={() => navigate('/')} className="mb-4 text-sm text-primary">返回书架</button>
+        <h1 className="text-xl font-semibold text-foreground">{book.title}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">{book.author}</p>
+        <div className="my-4 flex flex-wrap gap-2">
+          <select
+            aria-label="原文章节"
+            value={chapter.index}
+            onChange={(event) => setChapterIndex(Number(event.target.value))}
+            className="min-w-0 max-w-full rounded-lg border border-border bg-card px-3 py-2 text-sm"
+          >
+            {chapters.map((entry) => <option key={entry.id} value={entry.index}>{entry.title}</option>)}
+          </select>
+          <button
+            type="button"
+            disabled={!apiKeyConfigured || regenerating}
+            onClick={() => void handleRegenerate()}
+            className="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50"
+          >
+            {regenerating ? '生成中…' : '生成知识树'}
+          </button>
+        </div>
+        {!apiKeyConfigured && (
+          <button type="button" onClick={() => navigate('/settings')} className="mb-4 text-sm text-primary">
+            前往设置配置 API Key
+          </button>
+        )}
+        {book.errorMessage && <p role="alert" className="mb-4 text-sm text-destructive">{book.errorMessage}</p>}
+        <article className="space-y-3 text-sm leading-relaxed text-foreground">
+          <h2 className="text-lg font-semibold">{chapter.title}</h2>
+          {chapter.paragraphs.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+        </article>
+      </main>
     );
   }
 

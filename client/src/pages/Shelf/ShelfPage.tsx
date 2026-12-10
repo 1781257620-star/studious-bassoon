@@ -6,7 +6,7 @@ import { bookProcessor } from '@client/src/services/book-processor';
 import BookCard from '@client/src/components/BookCard';
 import AddBookDialog from '@client/src/components/AddBookDialog';
 import { logger } from '@lark-apaas/client-toolkit/logger';
-import type { BookStatus } from '@client/src/types/book';
+import type { Book, BookStatus } from '@client/src/types/book';
 import { showConfirm } from '@lark-apaas/client-toolkit';
 
 const TERMINAL_STATUSES: BookStatus[] = ['done', 'error'];
@@ -20,7 +20,7 @@ const ShelfPage = () => {
 
   // 轮询刷新：存在非终态书籍时每 1 秒刷新
   const hasProcessing = books.some(
-    (b) => !TERMINAL_STATUSES.includes(b.status),
+    (b) => !TERMINAL_STATUSES.includes(b.status) && !(b.source === 'epub' && b.status === 'pending'),
   );
 
   useEffect(() => {
@@ -50,8 +50,8 @@ const ShelfPage = () => {
   );
 
   const handleBookClick = useCallback(
-    (book: { id: string; status: BookStatus }) => {
-      if (book.status === 'done') {
+    (book: Book) => {
+      if (book.source === 'epub' || book.status === 'done') {
         navigate(`/read?bookId=${book.id}`);
       } else if (book.status === 'error') {
         // 错误状态也跳转到处理页查看详情

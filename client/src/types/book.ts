@@ -8,7 +8,7 @@ export type BookStatus =
   | 'done'
   | 'error';
 
-export type BookSource = 'zlib' | 'sample' | 'manual';
+export type BookSource = 'zlib' | 'sample' | 'manual' | 'epub';
 
 export const STATUS_LABELS: Record<BookStatus, string> = {
   pending: '待下载',

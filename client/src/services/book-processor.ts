@@ -1,6 +1,8 @@
 import { logger } from '@lark-apaas/client-toolkit/logger';
 
 import { db } from './db';
+import { epubStore } from './epub-store';
+import type { ParsedEpub } from './epub';
 import { aiService } from './ai';
 import { buildDemoTree } from './demo-tree';
 import { SAMPLE_ARTICLE } from '@client/src/data/sample-article';
@@ -117,6 +119,42 @@ class BookProcessor {
     return book;
   }
 
+  async findEpubBook(versionId: string): Promise<Book | undefined> {
+    return (await epubStore.get(`epub-zlib-${versionId.toLowerCase()}`))?.book;
+  }
+
+  async addEpubBook(title: string, author: string, epub: ParsedEpub, versionId = epub.versionId): Promise<Book> {
+    const id = versionId
+      ? `epub-zlib-${versionId.toLowerCase()}`
+      : `epub-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`;
+    const existing = versionId ? await this.findEpubBook(versionId) : undefined;
+    if (existing) return existing;
+    const book: Book = {
+      id,
+      title: title.trim() || epub.title || '未命名书籍',
+      author: author.trim() || epub.author || '未知作者',
+      source: 'epub',
+      status: 'pending',
+      progress: 0,
+      coverColor: this.pickCoverColor(),
+      isDemo: false,
+      createdAt: Date.now(),
+    };
+    const chapters = epub.chapters.map((chapter, index) => ({
+      ...chapter, id: `${id}-${index}`, bookId: id, index,
+    }));
+    try {
+      await epubStore.add({ book, chapters });
+      return book;
+    } catch (error) {
+      if (versionId && error instanceof DOMException && error.name === 'ConstraintError') {
+        const saved = await this.findEpubBook(versionId);
+        if (saved) return saved;
+      }
+      throw error;
+    }
+  }
+
   async startProcessing(
     bookId: string,
     options: ProcessingOptions = {},
@@ -174,20 +212,20 @@ class BookProcessor {
       let rawText = currentBook.rawText || '';
       let paragraphs: string[] = [];
 
-      if (!rawText || options.forceRestart) {
+      if (currentBook.source !== 'epub' && (!rawText || options.forceRestart)) {
         await this.updateStatus(bookId, 'downloading', 0, options);
         rawText = await this.stepDownload(bookId, options);
       } else {
         logger.info('断点续跑：跳过下载，已有 rawText', bookId);
       }
 
-      if (this.isCancelled(bookId)) throw new Error('已取消');
+      if (await this.isCancelled(bookId)) throw new Error('已取消');
 
-      if (!hasChapters || options.forceRestart) {
+      if (currentBook.source !== 'epub' && (!hasChapters || options.forceRestart)) {
         await this.updateStatus(bookId, 'parsing', 10, options);
         paragraphs = await this.stepParse(bookId, rawText, options);
 
-        if (this.isCancelled(bookId)) throw new Error('已取消');
+        if (await this.isCancelled(bookId)) throw new Error('已取消');
 
         await this.updateStatus(bookId, 'chapterizing', 25, options);
         currentChapters = await this.stepChapterize(bookId, paragraphs, options);
@@ -201,7 +239,7 @@ class BookProcessor {
         );
       }
 
-      if (this.isCancelled(bookId)) throw new Error('已取消');
+      if (await this.isCancelled(bookId)) throw new Error('已取消');
 
       const treeProgress = currentBook.treeChunkProgress ?? 0;
       const treeDone = currentBook.status === 'done' ||
@@ -232,7 +270,7 @@ class BookProcessor {
         logger.info('断点续跑：树生成已完成，跳过', bookId);
       }
 
-      if (this.isCancelled(bookId)) throw new Error('已取消');
+      if (await this.isCancelled(bookId)) throw new Error('已取消');
 
       const hasEntities = (await db.entities.listByBook(bookId)).length > 0;
       if (!hasEntities || options.forceRestart) {
@@ -279,20 +317,9 @@ class BookProcessor {
     logger.info('取消处理', bookId);
   }
 
-  private isCancelled(bookId: string): boolean {
-    const book = this.syncGetBook(bookId);
+  private async isCancelled(bookId: string): Promise<boolean> {
+    const book = await db.books.get(bookId);
     return book?.isCancelled ?? false;
-  }
-
-  private syncGetBook(bookId: string): Book | undefined {
-    try {
-      const raw = localStorage.getItem('ai_reader_books');
-      if (!raw) return undefined;
-      const books = JSON.parse(raw) as Book[];
-      return books.find((b: Book) => b.id === bookId);
-    } catch {
-      return undefined;
-    }
   }
 
   private isTreeComplete(book: Book): boolean {
@@ -497,7 +524,7 @@ class BookProcessor {
           logger.info(phase, `${current}/${total}`);
         },
         onChunkComplete: async (chunkIndex: number, chunkResult: Pick<KnowledgeTreeResult, 'contentMarkdown'> & Partial<KnowledgeTreeResult>) => {
-          if (this.isCancelled(bookId)) return;
+          if (await this.isCancelled(bookId)) return;
 
           const chunkNodes: KnowledgeNode[] = [];
           const tempRootId = `temp_root_${bookId}`;
@@ -529,7 +556,7 @@ class BookProcessor {
       },
     );
 
-    if (this.isCancelled(bookId)) throw new Error('已取消');
+    if (await this.isCancelled(bookId)) throw new Error('已取消');
 
     await db.nodes.clearByBook(bookId);
     const allNodes = this.buildKnowledgeNodesFromResult(

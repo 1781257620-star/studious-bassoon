@@ -36,7 +36,8 @@ function getStatusClass(status: BookStatus): string {
 }
 
 const BookCard = ({ book, onClick, onResume, onDelete }: BookCardProps) => {
-  const showProgress = PROCESSING_STATUSES.includes(book.status);
+  const readyEpub = book.source === 'epub' && book.status === 'pending';
+  const showProgress = !readyEpub && PROCESSING_STATUSES.includes(book.status);
   const showActions = RESUMABLE_STATUSES.includes(book.status);
 
   const handleResume = (e: React.MouseEvent) => {
@@ -82,7 +83,7 @@ const BookCard = ({ book, onClick, onResume, onDelete }: BookCardProps) => {
               book.status,
             )}`}
           >
-            {STATUS_LABELS[book.status]}
+            {readyEpub ? '已导入' : STATUS_LABELS[book.status]}
           </span>
           {showProgress && (
             <div className="flex-1 h-1.5 bg-secondary rounded-full overflow-hidden">

@@ -1,3 +1,4 @@
+import { epubStore } from './epub-store';
 import type { Book, Chapter, KnowledgeNode, EntityItem } from '@client/src/types/book';
 
 const STORAGE_KEYS = {
@@ -97,9 +98,36 @@ function createBookChildStore<T extends { id: string; bookId: string }>(
   };
 }
 
+const legacyBooks = createStore<Book>(STORAGE_KEYS.BOOKS);
+const legacyChapters = createBookChildStore<Chapter>(STORAGE_KEYS.CHAPTERS);
+const isEpub = (id: string) => id.startsWith('epub-');
+
 export const db = {
-  books: createStore<Book>(STORAGE_KEYS.BOOKS),
-  chapters: createBookChildStore<Chapter>(STORAGE_KEYS.CHAPTERS),
+  books: {
+    ...legacyBooks,
+    async list() {
+      return [...await legacyBooks.list(), ...(await epubStore.list()).map(({ book }) => book)];
+    },
+    async get(id: string) {
+      return isEpub(id) ? (await epubStore.get(id))?.book : legacyBooks.get(id);
+    },
+    update: (id: string, patch: Partial<Book>) =>
+      isEpub(id) ? epubStore.update(id, patch) : legacyBooks.update(id, patch),
+    async remove(id: string) {
+      if (isEpub(id)) await epubStore.remove(id);
+      else await legacyBooks.remove(id);
+    },
+    async clear() {
+      await epubStore.clear();
+      await legacyBooks.clear();
+    },
+  },
+  chapters: {
+    ...legacyChapters,
+    async listByBook(id: string) {
+      return isEpub(id) ? (await epubStore.get(id))?.chapters ?? [] : legacyChapters.listByBook(id);
+    },
+  },
   nodes: createBookChildStore<KnowledgeNode>(STORAGE_KEYS.NODES),
   entities: createBookChildStore<EntityItem>(STORAGE_KEYS.ENTITIES),
 };
